@@ -11,13 +11,18 @@
     "seed": "node --env-file-if-exists=.env seed.mjs",
     "test": "node --test"
   },
-  "overrides": { "exceljs": { "uuid": "^11.1.1" } },
+  "overrides": {
+    "exceljs": {
+      "uuid": "^11.1.1"
+    }
+  },
   "dependencies": {
-    "express": "^5.1.0",
-    "exceljs": "^4.4.0",
-    "pdfkit": "^0.17.0",
-    "jsonwebtoken": "^9.0.2",
     "@aws-sdk/client-s3": "^3.0.0",
-    "@aws-sdk/s3-request-presigner": "^3.0.0"
+    "@aws-sdk/s3-request-presigner": "^3.0.0",
+    "csv-parse": "^7.0.3",
+    "exceljs": "^4.4.0",
+    "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "pdfkit": "^0.17.0"
   }
 }

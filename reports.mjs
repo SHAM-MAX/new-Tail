@@ -23,7 +23,7 @@ export function report(tenant,kind,from='',to='9999'){
   const movements=list(tenant,'movements').filter(m=>within(m.created))
   return s.materials.map(m=>({Material:m.name,Unit:m.unit,OnHand:m.onHand,Threshold:m.threshold,Received:movements.filter(x=>x.material===m.id&&x.direction==='In').reduce((sum,x)=>sum+x.quantity,0),Used:movements.filter(x=>x.material===m.id&&x.direction==='Out').reduce((sum,x)=>sum+x.quantity,0)}))
  }
- if(kind==='payments')return payment.map(p=>({Order:code(p.order),Type:p.kind,Method:p.method,Amount:rupees(receipt(p)),Date:p.created.slice(0,10)}))
+ if(kind==='payments')return payment.map(p=>({Order:code(p.order),Type:p.kind,Method:p.method,Source:p.source==='Razorpay'?'Gateway verified':'Manual',Amount:rupees(receipt(p)),Date:p.created.slice(0,10)}))
  const received=payment.reduce((sum,p)=>sum+receipt(p),0)
  const expense=list(tenant,'expenses').filter(e=>within(e.date)).reduce((sum,e)=>sum+e.amount,0)
  const purchases=list(tenant,'movements').filter(m=>m.direction==='In'&&within(m.created)).reduce((sum,m)=>sum+(m.cost||0),0)

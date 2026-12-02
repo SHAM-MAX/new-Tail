@@ -82,3 +82,20 @@ The notification worker is designed for a single process. Production account rec
 Create a Blueprint from `SHAM-MAX/new-Tail` on `main`. It defines one Node 24 Free web service in Singapore and a generated JWT signing secret. Render asks for `BOOTSTRAP_EMAIL` and a private `BOOTSTRAP_PASSWORD` of at least 12 characters. Keep both variables configured so the service can recreate the administrator when it starts with an empty database.
 
 Use fictional data only. Render Free has no persistent disk. The hosted SQLite database is reset when the service restarts, redeploys, or spins down. Your local database is separate. After the service goes live, check `/healthz` and sign in with the configured administrator. See [Render Free limits](https://render.com/docs/free).
+
+
+## Single-tailor workspace
+
+The Render Blueprint enables `SINGLE_TAILOR=true`. Use the email and password already supplied during Render setup. This login opens one shop directly. Separate employee and customer accounts, account provisioning, and team navigation are disabled in this mode. Customers can still open the public link to track their orders. Set `SHOP_NAME` before first launch to name a fresh shop. The existing single shop is reused if there is one. A local install can keep the original multi-role behavior with `SINGLE_TAILOR=false`.
+
+### Import customer details
+
+Open Customers and choose Import CSV. Use `name,phone` as the first row. Optional columns are `email,preferences`. Up to 1,000 rows and 240 KB are supported. Matching phone numbers are skipped and existing profiles are preserved.
+
+For incoming WhatsApp Business messages, set `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, and `WHATSAPP_PHONE_ID` in the service environment. Use an independently generated verify token. In the Meta app, set the callback to `https://<service-host>/webhooks/whatsapp`, supply the same verify token, subscribe to `messages`, and subscribe the app to the WhatsApp Business account. Incoming events are signature-checked and scoped to the configured business number. They import only the sender name and number when the event provides both a sender identifier and a usable phone number. Existing address books and chats are outside this import. The separate outbound reminder configuration is optional.
+
+### Confirm UPI payments
+
+Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` for a Razorpay merchant account with UPI Payment Links enabled. Use a separate random webhook secret. Configure `https://<service-host>/webhooks/razorpay` for `payment_link.paid`, `payment_link.cancelled`, and `payment_link.expired`. Keep test and live keys and webhook endpoints aligned.
+
+Open Orders and choose UPI payment link on an unpaid order. Share that link with the customer. They can pay via Google Pay or another supported UPI app. The server checks the signed captured-payment notification, order link reference, amount, currency, and payment method before recording the receipt. Duplicates are ignored. A captured payment that exceeds the current balance or belongs to a cancelled order increments Needs review on the dashboard. Check Razorpay to resolve any reconciliation issues. Direct transfers to a personal Google Pay account are entered manually using the Google Pay method in Finance. Use sandbox credentials and fictional customers on the free Render demo because its database is temporary. Verify the integration end to end with each provider before accepting real orders or payments.

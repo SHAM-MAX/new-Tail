@@ -65,7 +65,7 @@ function input(tenant,kind,body){
  }
  return result
 }
-export function save(u,kind,body,id){
+export function save(u,kind,body,id,source){
  const tenant=u.tenant
  if(!Object.hasOwn(schemas,kind))fail('Module unavailable.',404)
  if(u.role!=='owner'&&!(u.role==='tailor'&&kind==='progress'&&!id)&&!(u.role==='customer'&&kind==='feedback'&&!id))fail('Permission denied.',403)
@@ -76,6 +76,8 @@ export function save(u,kind,body,id){
   const data=input(tenant,kind,body)
   if(data.email&&['customers','employees'].includes(kind)&&list(tenant,kind).some(r=>r.id!==id&&r.email===data.email))fail('That email is already linked.',409)
   if(old?.email&&old.email!==data.email&&['customers','employees'].includes(kind)&&db.prepare('SELECT 1 FROM users WHERE tenant=? AND email=? AND role=?').get(tenant,old.email,kind==='customers'?'customer':'tailor'))fail('This email is linked to a login and cannot be edited.',409)
+  if(kind==='customers'&&source)data.source=source
+  if(kind==='customers'&&old?.source)data.source=old.source
   if(kind==='templates'){
    const names=data.fields.split(',').map(x=>x.trim()).filter(Boolean)
    if(!names.length||new Set(names).size!==names.length||names.some(n=>['__proto__','constructor','prototype'].includes(n)))fail('Enter unique measurement names.')
@@ -96,6 +98,7 @@ export function save(u,kind,body,id){
    if(old&&data.price<paid(tenant,id))fail('Price cannot be less than payments collected.',409)
    if(old&&!active(old))fail('This order is closed. Use an alteration to reopen a delivered order.',409)
    if(data.design&&!/^https:\/\//i.test(data.design)&&!new RegExp('^shops/'+tenant+'/[0-9a-f-]{36}$').test(data.design))fail('Use an HTTPS design URL or upload a reference image.')
+   if(old&&process.env.SINGLE_TAILOR==='true'&&!data.employee&&old.employee)data.employee=old.employee
    data.token=old?.token||randomBytes(24).toString('base64url')
    data.status=old?.status||'Booked'
   }
@@ -106,7 +109,8 @@ export function save(u,kind,body,id){
    if(u.role==='tailor'&&!visible(u,'orders').some(o=>o.id===order.id))fail('Permission denied.',403)
    if(u.role==='customer'&&customerFor(u)?.id!==order.customer)fail('Permission denied.',403)
    if(kind==='progress'){
-    if(!workflow[order.status].includes(data.status))fail('That status change is unavailable.',409)
+    const soloStart=process.env.SINGLE_TAILOR==='true'&&order.status==='Booked'&&data.status==='Stitching'
+    if(!soloStart&&!workflow[order.status].includes(data.status))fail('That status change is unavailable.',409)
     if(u.role==='tailor'&&['Delivered','Cancelled','Assigned'].includes(data.status))fail('Owner approval required.',403)
     if(data.status==='Assigned'&&!order.employee)fail('Assign a tailor first.',409)
     if(data.status==='Delivered'&&paid(tenant,order.id)<order.price)fail('Record final payment before delivery.',409)

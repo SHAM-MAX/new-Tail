@@ -3,11 +3,11 @@ const dialog=document.querySelector('#dialog')
 const all={
  dashboard:['Overview','◫'],orders:['Orders','▤'],customers:['Customers','◎'],measurements:['Measurements','↔'],employees:['Team','♙'],
  inventory:['Inventory','▣'],appointments:['Appointments','▦'],payments:['Finance','₹'],delivery:['Delivery','▰'],reports:['Reports','▥'],
- assistant:['Business assistant','✦'],notifications:['Notifications','◉'],users:['Accounts','⚿'],audit:['Audit log','≡'],shops:['Shops','⌂']
+ assistant:['Business assistant','✦'],integrations:['Connections','⚙'],notifications:['Notifications','◉'],users:['Accounts','⚿'],audit:['Audit log','≡'],shops:['Shops','⌂']
 }
 const configs={
- orders:{label:'Orders',one:'order',cols:['id','customer','garment','quantity','status','due','price','paid','employee']},
- customers:{label:'Customers',one:'customer',cols:['name','phone','email','preferences','followUp']},
+ orders:{label:'Orders',one:'order',cols:['id','customer','garment','quantity','status','due','price','paid','paymentStatus','employee']},
+ customers:{label:'Customers',one:'customer',cols:['name','phone','email','source','preferences','followUp']},
  measurements:{label:'Measurements',one:'measurement version',cols:['customer','template','version','unit','values','created']},
  templates:{label:'Garment templates',one:'garment template',cols:['name','fields','unit']},
  employees:{label:'Team',one:'tailor',cols:['name','email','skills','capacity']},
@@ -16,12 +16,12 @@ const configs={
  movements:{label:'Stock movements',one:'stock movement',cols:['material','direction','quantity','supplier','order','cost','created']},
  suppliers:{label:'Suppliers',one:'supplier',cols:['name','phone','notes']},
  appointments:{label:'Appointments',one:'appointment',cols:['customer','order','kind','start','status','notes']},
- payments:{label:'Payments',one:'payment',cols:['order','kind','amount','method','reference','created']},
+ payments:{label:'Payments',one:'payment',cols:['order','kind','amount','method','source','reference','created']},
  expenses:{label:'Expenses',one:'expense',cols:['name','category','amount','date']},
  feedback:{label:'Feedback',one:'feedback entry',cols:['order','rating','notes','created']}
 }
 const tabs={employees:['employees','progress'],orders:['orders','progress'],measurements:['measurements','templates'],inventory:['inventory','movements','suppliers'],payments:['payments','expenses'],delivery:['delivery','feedback']}
-const descriptors={id:'Order',status:'Status',paid:'Net paid',onHand:'On hand',created:'Recorded',version:'Version',unit:'Unit'}
+const descriptors={paymentStatus:'Payment status',source:'Source',id:'Order',status:'Status',paid:'Net paid',onHand:'On hand',created:'Recorded',version:'Version',unit:'Unit'}
 const entries={owner:Object.keys(all).filter(v=>v!=='shops'),super:['shops','users','audit'],tailor:['orders','measurements'],customer:['orders','measurements','appointments','payments','delivery']}
 const editable=['orders','customers','templates','employees','inventory','suppliers','appointments','expenses']
 const reports=['orders','customers','employees','inventory','payments','delivery','revenue','profit']
@@ -34,7 +34,7 @@ const empty=(message='No records match this view.')=>'<p class="muted">'+text(me
 let token=sessionStorage.getItem('tailor-token'), session, locationName, tab, current, navigation=0, toastTimer
 async function api(path,options={}){
  const {body,method='GET',file=false,raw=false}=options
- const res=await fetch('/api'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':raw?body.type:'application/json'}:{})},body:body?(raw?body:JSON.stringify(body)):undefined})
+ const res=await fetch('/api'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':options.contentType||(raw?body.type:'application/json')}:{})},body:body?(raw?body:JSON.stringify(body)):undefined})
  if(!res.ok){
   if(res.status===401&&path!=='/login'&&!path.startsWith('/track/'))signOut()
   throw Error((await res.json().catch(()=>({}))).error||'Request failed.')
@@ -81,16 +81,18 @@ async function enter(){
  await go(entries[session.user.role][0])
 }
 function shell(content,title){
- const sections=entries[session.user.role]
- app.innerHTML='<div class="shell"><aside><div class="row spread"><div class="brand"><span class="mark">✂</span>Tailor Desk</div>'+button('Menu','menu','small mobile-menu')+'</div><nav aria-label="Workspace">'+sections.map(key=>'<button data-do="nav" data-value="'+key+'"'+(key===locationName?' class="active" aria-current="page"':'')+'><span aria-hidden="true">'+all[key][1]+'</span>'+all[key][0]+'</button>').join('')+'</nav><div class="account">'+text(session.user.email)+'<br>'+button('Sign out','logout','small')+'</div></aside><div><header><b>'+text(session.shop||'Platform administration')+'</b><span>'+text(({owner:'Shop owner',tailor:'Tailor',customer:'Customer',super:'Super admin'})[session.user.role])+'</span></header><main><div class="pagehead"><div><h1>'+text(title)+'</h1></div></div>'+content+'</main></div></div>'
+ const sections=entries[session.user.role].filter(key=>session.single?!['employees','users'].includes(key):key!=='integrations')
+ app.innerHTML='<div class="shell"><aside><div class="row spread"><div class="brand"><span class="mark">✂</span>Tailor Desk</div>'+button('Menu','menu','small mobile-menu')+'</div><nav aria-label="Workspace">'+sections.map(key=>'<button data-do="nav" data-value="'+key+'"'+(key===locationName?' class="active" aria-current="page"':'')+'><span aria-hidden="true">'+all[key][1]+'</span>'+all[key][0]+'</button>').join('')+'</nav><div class="account">'+text(session.user.email)+'<br>'+button('Sign out','logout','small')+'</div></aside><div><header><b>'+text(session.shop||'Platform administration')+'</b><span>'+text((session.single?'Tailor':({owner:'Shop owner',tailor:'Tailor',customer:'Customer',super:'Super admin'})[session.user.role]))+'</span></header><main><div class="pagehead"><div><h1>'+text(title)+'</h1></div></div>'+content+'</main></div></div>'
 }
 const table=(headers,rows)=>rows.length?'<div class="scroll"><table><thead><tr>'+headers.map(h=>'<th scope="col">'+text(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(cells=>'<tr>'+cells.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':empty()
 const objectTable=rows=>table(Object.keys(rows[0]||{}),rows.map(row=>Object.values(row).map(text)))
 const panel=(title,body)=>'<section class="panel"><h2>'+text(title)+'</h2>'+body+'</section>'
 function dashboard(s){
  const orderRows=(orders,late)=>table(['Order','Customer','Delivery','Status'],orders.slice(0,7).map(o=>[text(orderCode(o.id)),text(s.customers.find(c=>c.id===o.customer)?.name),text(o.due),pill(o.status,late)]))
+ const payment=s.paymentSummary
+ const summary=session.single?panel('UPI and Google Pay',objectTable([{ 'Gateway-verified UPI':formatMoney(payment.verifiedUpi),'Google Pay recorded manually':formatMoney(payment.manualGpay),'Active payment links':payment.pending,'Needs review':payment.review}])):''
  const cards=[['Active orders',s.open.length,s.overdue.length+' overdue'],['Net receipts',formatMoney(s.received),'Payments collected'],['Outstanding',formatMoney(s.outstanding),'Across active orders'],['Cash surplus',formatMoney(s.profit),'After expenses and purchases']]
- return '<section class="brief"><div><h2>Daily business brief</h2><p id="brief-text">'+text(s.summary)+'</p></div>'+button('Ask assistant','nav','secondary','assistant')+'</section><div class="cards">'+cards.map(([name,value,note])=>'<section class="card"><h3>'+name+'</h3><strong>'+text(value)+'</strong><p>'+note+'</p></section>').join('')+'</div><div class="split">'+panel('Deliveries in the next 7 days',orderRows(s.upcoming,false))+panel('Tailor workload',s.workload.length?s.workload.map(w=>'<div class="workline"><div class="row spread"><strong>'+text(w.name)+'</strong><span class="meta">'+w.open+' / '+w.capacity+' active</span></div><progress aria-label="'+text(w.name)+' workload" value="'+w.open+'" max="'+w.capacity+'"></progress><p class="meta">'+w.delivered+' delivered</p></div>').join(''):empty('No tailors added.'))+'</div><div class="split">'+panel('Overdue deliveries',orderRows(s.overdue,true))+panel('Low stock',table(['Material','On hand'],s.low.map(r=>[text(r.name),text(r.onHand+' '+r.unit)])))+'</div>'
+ return '<section class="brief"><div><h2>Daily business brief</h2><p id="brief-text">'+text(s.summary)+'</p></div>'+button('Ask assistant','nav','secondary','assistant')+'</section><div class="cards">'+cards.map(([name,value,note])=>'<section class="card"><h3>'+name+'</h3><strong>'+text(value)+'</strong><p>'+note+'</p></section>').join('')+'</div><div class="split">'+panel('Deliveries in the next 7 days',orderRows(s.upcoming,false))+(session.single?summary:panel('Tailor workload',s.workload.length?s.workload.map(w=>'<div class="workline"><div class="row spread"><strong>'+text(w.name)+'</strong><span class="meta">'+w.open+' / '+w.capacity+' active</span></div><progress aria-label="'+text(w.name)+' workload" value="'+w.open+'" max="'+w.capacity+'"></progress><p class="meta">'+w.delivered+' delivered</p></div>').join(''):empty('No tailors added.')))+'</div><div class="split">'+panel('Overdue deliveries',orderRows(s.overdue,true))+panel('Low stock',table(['Material','On hand'],s.low.map(r=>[text(r.name),text(r.onHand+' '+r.unit)])))+'</div>'
 }
 function tabNames(name){
  const options=tabs[name]||[name]
@@ -109,6 +111,7 @@ async function go(name,{sub,page=1,q='',status='',calendar=''}={}){
  try{
   if(name==='dashboard')content=dashboard(await api('/dashboard'))
   else if(name==='reports')content=reportPage()
+  else if(name==='integrations')content=connections()
   else if(name==='assistant')content=assistantPage(await api('/insights'))
   else if(name==='audit')content=panel('Recent activity',objectTable((await api('/audit')).map(({id,tenant,actor,action,target,at})=>({ID:id,Shop:tenant,Account:actor,Action:action,Record:target,Time:at}))))
   else if(name==='notifications')content=panel('Notification queue',button('Check reminders','refresh')+objectTable((await api('/notifications')).map(n=>({Message:n.message,Queued:n.created,Status:n.sent?'Sent':n.external?(session.integrations.whatsapp?'Pending':'WhatsApp unavailable'):'Internal'}))))
@@ -134,7 +137,7 @@ function cell(field,row,kind,maps){
  const value=row[field], spec=session.schemas[kind][field]
  if(value===null||value===undefined||value==='')return '—'
  if(field==='id'&&kind==='orders')return '<strong>'+text(orderCode(value))+'</strong>'
- if(field==='status')return pill(value)
+ if(field==='status'||field==='paymentStatus')return pill(value,field==='paymentStatus'&&value==='Unpaid')
  if(spec?.type==='money'||field==='paid')return text(formatMoney(value))
  if(spec?.type==='reference')return text(maps[spec.options]?.find(r=>r.id===value)?.label||'#'+value)
  if(typeof value==='object')return text(Object.entries(value).map(([k,v])=>k+' '+v).join(' · '))
@@ -146,13 +149,13 @@ async function recordPage(name,view,{page,q,status,calendar}){
  const config=configs[kind]
  const schema=session.schemas[kind]
  const params=new URLSearchParams({page,q,status})
- const cols=config.cols.filter(key=>session.user.role!=='tailor'||!['paid','price'].includes(key))
+ const cols=config.cols.filter(key=>(!session.single||key!=='employee')&&(session.user.role!=='tailor'||!['paid','price','paymentStatus'].includes(key)))
  const [{rows,total,size},maps]=await Promise.all([api('/records/'+kind+'?'+params),lookup(cols.filter(key=>schema[key]?.type==='reference').map(key=>schema[key].options))])
  const subnames=tabNames(name)
  const tabsHtml=subnames.length>1?'<div class="tabs">'+subnames.map(key=>'<button class="secondary" data-do="tab" data-value="'+key+'"'+(key===view?' aria-current="true"':'')+'>'+text(configs[key]?.label||'Deliveries')+'</button>').join('')+'</div>':''
  const showCalendar=kind==='appointments'&&Boolean(calendar)
  const title=view==='delivery'?'Delivery register':config.label
- const tools='<div class="row">'+(kind==='appointments'?button(showCalendar?'List view':'Calendar view','calendar'):'')+(canCreate(kind)&&view!=='delivery'?button('New '+config.one,'create','primary',kind):'')+'</div>'
+ const tools='<div class="row">'+(kind==='customers'&&session.user.role==='owner'?button('Import CSV','import-customers'):'')+(kind==='appointments'?button(showCalendar?'List view':'Calendar view','calendar'):'')+(canCreate(kind)&&view!=='delivery'?button('New '+config.one,'create','primary',kind):'')+'</div>'
  const filters='<form data-form="search" class="row filters"><input name="q" type="search" aria-label="Search records" placeholder="Search '+text(title.toLowerCase())+'" value="'+text(q)+'">'+(kind==='orders'?'<select name="status" aria-label="Filter by status"><option value="">All statuses</option>'+Object.keys(session.workflow).map(s=>'<option'+(status===s?' selected':'')+'>'+text(s)+'</option>').join('')+'</select>':'')+'<button class="secondary">Search</button></form>'
  const actions=row=>{
   const id=row.id
@@ -164,6 +167,7 @@ async function recordPage(name,view,{page,q,status,calendar}){
    if(row.token)controls.push('<a class="small" href="/track/'+encodeURIComponent(row.token)+'" target="_blank" rel="noopener">Tracking</a>')
    if(session.user.role!=='customer'&&session.workflow[row.status]?.length)controls.push(button('Update status','transition','small',id))
    if(session.user.role==='owner'&&row.status!=='Cancelled')controls.push(button('Record payment','pay','small',id))
+   if(session.single&&session.integrations.razorpay&&row.price>row.paid&&!['Delivered','Cancelled'].includes(row.status))controls.push(button('UPI payment link','payment-link','small',id))
    if(session.user.role==='customer'&&row.status==='Delivered')controls.push(button('Give feedback','give-feedback','small',id))
   }
   if(kind==='customers'&&session.user.role==='owner')controls.push(button('History','history','small',id))
@@ -205,7 +209,7 @@ function input(key,spec,maps,value){
  return '<input name="'+key+'" type="'+(numeric?'number':spec.type)+'" value="'+text(value)+'"'+required+(numeric?' min="'+(spec.type==='integer'?1:0)+'" step="'+(spec.type==='integer'?1:spec.type==='money'?0.01:'any')+'"':'')+'>'
 }
 async function recordForm(kind,row=null,prefill={}){
- const schema=session.schemas[kind]
+ const schema=Object.fromEntries(Object.entries(session.schemas[kind]).filter(([key])=>!(session.single&&kind==='orders'&&key==='employee')))
  const maps=await lookup(Object.values(schema).filter(s=>s.type==='reference').map(s=>s.options))
  const values={...row,...prefill}
  const drafting=!row&&['orders','measurements'].includes(kind)
@@ -270,6 +274,26 @@ function accountForm(kind){
    await go(locationName)
   })
  }
+}
+function importCustomers(){
+ modal('Import customers','<form id="import-contacts"><p>Choose a CSV with name and phone columns. Email and preferences are optional. Existing phone numbers are skipped.</p><label>Customer CSV<input required type="file" name="file" accept=".csv,text/csv"></label><div class="error" role="alert"></div><button class="primary">Import customers</button></form>')
+ const form=document.querySelector('#import-contacts')
+ form.onsubmit=e=>{
+  e.preventDefault()
+  void submit(form,async()=>{
+   const file=form.elements.file.files[0]
+   if(file.size>240000)throw Error('Choose a CSV file under 240 KB.')
+   const result=await api('/customers/import',{method:'POST',raw:true,contentType:'text/csv',body:await file.text()})
+   dialog.close()
+   message(result.added+' imported · '+result.skipped+' skipped')
+   await go('customers')
+  })
+ }
+}
+function connections(){
+ const i=session.integrations
+ return '<div class="stack">'+panel('WhatsApp Business',pill(i.incomingWhatsApp?'Webhook configured':'Setup required')+'<p>New people who message your connected WhatsApp Business number appear in Customers. Import older contacts from CSV.</p><label>Callback URL<input readonly value="'+text(location.origin+'/webhooks/whatsapp')+'"></label>')+
+ panel('UPI payments',pill(i.razorpay?'Merchant credentials configured':'Setup required')+'<p>Create a payment link from an unpaid order. Customers can pay with Google Pay or another supported UPI app. Verified receipts appear in Finance and on your dashboard.</p><label>Razorpay webhook URL<input readonly value="'+text(location.origin+'/webhooks/razorpay')+'"></label><p>Payments sent directly to your personal Google Pay can be recorded in Finance.</p>')+'</div>'
 }
 function reportPage(){
  return panel('Export business records','<form data-form="report"><div class="row"><label>Report<select name="kind">'+reports.map(r=>'<option value="'+r+'">'+r[0].toUpperCase()+r.slice(1)+'</option>').join('')+'</select></label><label>From<input type="date" name="from"></label><label>Through<input type="date" name="to"></label></div><div class="row"><button class="primary">Run report</button>'+button('Export PDF','report-download','secondary','pdf')+button('Export Excel','report-download','secondary','xlsx')+'</div><div role="alert" class="error"></div></form><div id="report-results" class="filters"></div>')
@@ -344,6 +368,11 @@ document.addEventListener('click',async e=>{
   if(action==='pay')await recordForm('payments',null,{order:id,kind:row.paid?'Balance':'Advance'})
   if(action==='give-feedback')await recordForm('feedback',null,{order:id})
   if(action==='history')await history(id)
+  if(action==='import-customers')importCustomers()
+  if(action==='payment-link'){
+   const {url}=await api('/orders/'+id+'/payment-link',{method:'POST'})
+   modal('UPI payment link','<p class="meta">Share this link with your customer. They can pay with Google Pay or another supported UPI app.</p><label>Payment link<input readonly value="'+text(url)+'"></label><p><a class="secondary" href="'+text(url)+'" target="_blank" rel="noopener">Open payment page</a></p>')
+  }
   if(action==='appointment'&&row)modal(row.kind,'<p>'+text(row.start.replace('T',' '))+' · '+text(row.status)+'</p><p>'+text(row.notes)+'</p>')
   if(action==='invoice')await download('/invoice/'+id,'Invoice '+orderCode(id)+'.pdf')
   if(action==='design'){

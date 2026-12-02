@@ -9,6 +9,9 @@ import {roles,schemas,workflow,rupees} from './model.mjs'
 import {save,visible,overview,code,paid,stock,fail,schedule} from './business.mjs'
 import {assist,insights,llmReady} from './intelligence.mjs'
 import {report,sendReport} from './reports.mjs'
+import {soloAccount} from './solo.mjs'
+import {importCsv,whatsappReady,razorpayReady,whatsappHook,razorpayHook,createPaymentLink} from './integrations.mjs'
+const single=process.env.SINGLE_TAILOR==='true'
 const secret=process.env.JWT_SECRET||randomBytes(48).toString('hex')
 if(process.env.NODE_ENV==='production'&&(!process.env.JWT_SECRET||secret.length<32))throw new Error('Set JWT_SECRET to at least 32 characters.')
 const s3=process.env.S3_BUCKET&&new S3Client({region:process.env.AWS_REGION||'us-east-1',endpoint:process.env.S3_ENDPOINT||undefined,forcePathStyle:!!process.env.S3_ENDPOINT})
@@ -20,6 +23,21 @@ http.use((req,res,next)=>{
  if(req.path.startsWith('/api/'))res.set('Cache-Control','no-store')
  next()
 })
+http.get('/webhooks/whatsapp',(req,res)=>{
+ if(!whatsappReady()||req.query['hub.mode']!=='subscribe'||req.query['hub.verify_token']!==process.env.WHATSAPP_VERIFY_TOKEN||!/^\d+$/.test(req.query['hub.challenge']))fail('Webhook verification failed.',403)
+ res.type('text/plain').send(req.query['hub.challenge'])
+})
+const webhookBody=express.raw({type:'application/json',limit:'1mb',inflate:false})
+http.post('/webhooks/whatsapp',webhookBody,(req,res)=>{
+ if(!Buffer.isBuffer(req.body))fail('Expected JSON.')
+ whatsappHook(req.body,req.get('X-Hub-Signature-256'))
+ res.sendStatus(200)
+})
+http.post('/webhooks/razorpay',webhookBody,(req,res)=>{
+ if(!Buffer.isBuffer(req.body))fail('Expected JSON.')
+ razorpayHook(req.body,req.get('X-Razorpay-Signature'))
+ res.sendStatus(200)
+})
 http.use(express.json({limit:'64kb'}))
 http.get('/healthz',(req,res)=>{
  db.prepare('SELECT 1 FROM migrations LIMIT 1').get()
@@ -28,7 +46,7 @@ http.get('/healthz',(req,res)=>{
 const auth=(req,res,next)=>{
  try{
   const token=req.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1]
-  req.user=db.prepare('SELECT id,tenant,role,email FROM users WHERE id=?').get(Number(jwt.verify(token,secret,{algorithms:['HS256'],issuer:'tailor-desk'}).sub))
+  req.user=soloAccount(db.prepare('SELECT id,tenant,role,email FROM users WHERE id=?').get(Number(jwt.verify(token,secret,{algorithms:['HS256'],issuer:'tailor-desk'}).sub)))
  }catch{}
  if(!req.user)fail('Sign in to continue.',401)
  next()
@@ -52,7 +70,9 @@ http.post('/api/login',(req,res)=>{
   fail('Invalid sign-in details.',401)
  }
  failures.delete(key)
- const {password:ignored,...user}=row
+ const {password:ignored,...account}=row
+ const user=soloAccount(account)
+ if(!user)fail('Invalid sign-in details.',401)
  res.json({user,token:jwt.sign({},secret,{algorithm:'HS256',issuer:'tailor-desk',subject:String(user.id),expiresIn:'8h'})})
 })
 http.get('/api/track/:token',(req,res)=>{
@@ -63,7 +83,7 @@ http.get('/api/track/:token',(req,res)=>{
 http.use('/api',auth)
 http.get('/api/session',(req,res)=>{
  const tenant=req.user.tenant&&db.prepare('SELECT name FROM shops WHERE id=?').get(req.user.tenant)
- res.json({user:req.user,shop:tenant?.name,schemas,workflow,integrations:{llm:llmReady(),whatsapp,s3:!!s3}})
+ res.json({user:req.user,shop:tenant?.name,single,schemas,workflow:single?{...workflow,Booked:['Stitching','Cancelled']}:workflow,integrations:{llm:llmReady(),whatsapp,incomingWhatsApp:whatsappReady(),razorpay:razorpayReady(),s3:!!s3}})
 })
 http.get('/api/shops',role('super'),(req,res)=>res.json(db.prepare('SELECT * FROM shops ORDER BY id').all()))
 http.post('/api/shops',role('super'),(req,res)=>{
@@ -82,6 +102,7 @@ http.get('/api/users',role('owner','super'),(req,res)=>res.json(
 http.post('/api/users',role('owner','super'),(req,res)=>{
  const {email,password,role:targetRole,tenant:targetTenant}=req.body||{}
  const tenant=req.user.tenant||Number(targetTenant)
+ if(single)fail('This workspace has one tailor account.',403)
  if(!roles.includes(targetRole)||(req.user.role==='owner'&&targetRole==='owner')||!db.prepare('SELECT 1 FROM shops WHERE id=?').get(tenant))fail('Invalid shop or role.')
  if(typeof email!=='string'||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||typeof password!=='string'||password.length<12||password.length>256)fail('Enter a valid email and password of at least 12 characters.')
  const normalized=email.toLowerCase()
@@ -95,7 +116,16 @@ http.post('/api/users',role('owner','super'),(req,res)=>{
  })
  res.status(201).json({id})
 })
-http.get('/api/dashboard',role('owner'),(req,res)=>res.json(overview(req.user.tenant)))
+http.post('/api/customers/import',role('owner'),express.text({type:'text/csv',limit:'256kb'}),(req,res)=>res.json(importCsv(req.user,req.body)))
+http.post('/api/orders/:id/payment-link',role('owner'),async(req,res)=>res.status(201).json(await createPaymentLink(req.user,Number(req.params.id))))
+http.get('/api/dashboard',role('owner'),(req,res)=>{
+ const {tenant}=req.user
+ const data=overview(tenant)
+ const payments=list(tenant,'payments')
+ const net=rows=>rows.reduce((sum,p)=>sum+(p.kind==='Refund'?-p.amount:p.amount),0)
+ const links=list(tenant,'paymentLinks')
+ res.json({...data,paymentSummary:{verifiedUpi:net(payments.filter(p=>p.source==='Razorpay')),manualGpay:net(payments.filter(p=>p.method==='Google Pay')),pending:links.filter(l=>l.status==='pending'&&l.expires>Date.now()/1000).length,review:links.filter(l=>l.status==='review').length}})
+})
 http.get('/api/insights',role('owner'),(req,res)=>res.json(insights(req.user.tenant,req.query.order)))
 http.post('/api/assistant',role('owner'),async(req,res)=>res.json(await assist(req.user.tenant,req.body||{})))
 http.get('/api/audit',role('owner','super'),(req,res)=>{
@@ -138,7 +168,10 @@ http.get('/api/records/:kind',modules,(req,res)=>{
  const {kind}=req.params
  if(!Object.hasOwn(schemas,kind))fail('Module unavailable.',404)
  let rows=visible(req.user,kind)
- if(kind==='orders'&&req.user.role!=='tailor')rows=rows.map(o=>({...o,paid:paid(req.user.tenant,o.id)}))
+ if(kind==='orders'&&req.user.role!=='tailor')rows=rows.map(o=>{
+  const received=paid(req.user.tenant,o.id)
+  return {...o,paid:received,paymentStatus:o.status==='Cancelled'?'Cancelled':received>=o.price?'Paid':received?'Part paid':'Unpaid'}
+ })
  if(kind==='inventory')rows=rows.map(m=>({...m,onHand:stock(req.user.tenant,m.id)}))
  const q=String(req.query.q||'').toLowerCase()
  if(q)rows=rows.filter(r=>Object.values(r).some(v=>typeof v==='string'&&v.toLowerCase().includes(q))||(kind==='orders'&&code(r.id).toLowerCase().includes(q)))

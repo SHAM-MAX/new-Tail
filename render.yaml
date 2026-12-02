@@ -14,6 +14,8 @@ services:
         value: "~24.0"
       - key: NODE_ENV
         value: production
+      - key: SINGLE_TAILOR
+        value: "true"
       - key: HOST
         value: 0.0.0.0
       - key: DB_PATH

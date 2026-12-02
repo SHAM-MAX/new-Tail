@@ -20,7 +20,7 @@ export const schemas = {
  inventory: {name:f('Material'),unit:f('Unit'),threshold:f('Low-stock threshold','amount'),supplier:ref('Supplier','suppliers',false)},
  movements: {material:ref('Material','inventory'),direction:choice('Direction',['In','Out']),quantity:f('Quantity','positive'),supplier:ref('Supplier','suppliers',false),order:ref('Order','orders',false),cost:f('Purchase total (₹)','money',false),notes:f('Notes','textarea',false)},
  appointments: {customer:ref('Customer','customers'),order:ref('Order','orders',false),kind:choice('Type',['Measurement','Trial','Alteration']),start:f('Date and time','datetime-local'),status:choice('Status',['Scheduled','Completed','Cancelled']),notes:f('Notes','textarea',false)},
- payments: {order:ref('Order','orders'),kind:choice('Payment type',['Advance','Balance','Refund']),amount:f('Amount (₹)','money'),method:choice('Method',['Cash','Card','UPI','Bank transfer']),reference:f('Reference','text',false)},
+ payments: {order:ref('Order','orders'),kind:choice('Payment type',['Advance','Balance','Refund']),amount:f('Amount (₹)','money'),method:choice('Method',['Cash','Card','UPI','Google Pay','Bank transfer']),reference:f('Reference','text',false)},
  expenses: {name:f('Description'),category:f('Category'),amount:f('Amount (₹)','money'),date:f('Expense date','date')},
  feedback: {order:ref('Order','orders'),rating:choice('Rating',['5','4','3','2','1']),notes:f('Feedback','textarea',false)}
 }
