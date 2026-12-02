@@ -1,0 +1,98 @@
+import {test,before,after} from 'node:test'
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+process.env.DB_PATH=':memory:'
+const {http}=await import('../server.mjs')
+const {db,hash}=await import('../db.mjs')
+const {day,rupees}=await import('../model.mjs')
+const {code}=await import('../business.mjs')
+let server, endpoint
+const password='Integration!123'
+db.prepare('INSERT INTO users (id,role,email,password) VALUES (1,?,?,?)').run('super','root@local.test',hash(password))
+before(async()=>{
+ server=http.listen(0,'127.0.0.1')
+ await once(server,'listening')
+ endpoint='http://127.0.0.1:'+server.address().port+'/api'
+})
+after(async()=>{if(server){server.close();await once(server,'close')}db.close()})
+async function call(path,{token,body,status=200,method=body?'POST':'GET'}={}){
+ const response=await fetch(endpoint+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined})
+ const result=response.headers.get('content-type')?.includes('/json')?await response.json():Buffer.from(await response.arrayBuffer())
+ assert.equal(response.status,status,path+' '+(Buffer.isBuffer(result)?'':JSON.stringify(result)))
+ return result
+}
+const login=async email=>(await call('/login',{body:{email,password}})).token
+const add=(token,kind,body,status=201)=>call('/records/'+kind,{token,body,status})
+test('formats independent currency and business-date inputs',()=>{
+ assert.equal(rupees(25310),'253.10')
+ assert.equal(code(42),'TD-00042')
+ assert.match(day(),/^\d{4}-\d\d-\d\d$/)
+ assert.ok(day(1)>day())
+})
+test('provisions isolated shops and runs booking to paid delivery and feedback',async()=>{
+ await call('/dashboard',{status:401})
+ const root=await login('root@local.test')
+ const shop=(await call('/shops',{token:root,body:{name:'Shop One'},status:201})).id
+ const other=(await call('/shops',{token:root,body:{name:'Shop Two'},status:201})).id
+ const createUser=(token,email,role,tenant)=>call('/users',{token,body:{email,role,tenant,password},status:201})
+ await createUser(root,'owner@local.test','owner',shop)
+ await createUser(root,'second@local.test','owner',other)
+ const owner=await login('owner@local.test'), outsider=await login('second@local.test')
+ await call('/shops',{token:owner,status:403})
+ const customer=await add(owner,'customers',{name:'Taylor',phone:'+919999999999',email:'client@local.test'})
+ const employee=await add(owner,'employees',{name:'Sam',email:'tailor@local.test',skills:'Shirt',capacity:2})
+ await createUser(owner,'client@local.test','customer')
+ await createUser(owner,'tailor@local.test','tailor')
+ const client=await login('client@local.test'), tailor=await login('tailor@local.test')
+ const template=await add(owner,'templates',{name:'Shirt',fields:'Chest, Waist',unit:'in'})
+ const {draft}=await call('/assistant',{token:owner,body:{mode:'measurements',prompt:'Chest 39.5 and waist is 31',template:template.id}})
+ assert.deepEqual(draft.values,{Chest:39.5,Waist:31})
+ assert.equal((await call('/records/measurements',{token:owner})).total,0)
+ await add(owner,'measurements',{customer:customer.id,template:template.id,values:{Chest:101,Waist:31}},409)
+ const v1=await add(owner,'measurements',{customer:customer.id,template:template.id,values:draft.values})
+ const v2=await add(owner,'measurements',{customer:customer.id,template:template.id,values:{Chest:40,Waist:31}})
+ assert.equal(v2.version,v1.version+1)
+ const fields={customer:customer.id,garment:'Shirt',quantity:1,measurement:v1.id,fabric:'Cotton',price:1400,due:day(2),employee:employee.id}
+ await add(outsider,'orders',fields,400)
+ const order=await add(owner,'orders',fields)
+ assert.equal((await call('/records/orders',{token:outsider})).total,0)
+ assert.equal((await call('/track/'+order.token)).order,code(order.id))
+ assert.equal((await call('/records/orders',{token:client})).total,1)
+ const tailorsOrders=(await call('/records/orders',{token:tailor})).rows
+ assert.equal(tailorsOrders[0].price,undefined)
+ assert.equal(tailorsOrders[0].token,undefined)
+ await call('/invoice/'+order.id,{token:outsider,status:404})
+ await call('/invoice/'+order.id,{token:tailor,status:403})
+ await add(tailor,'orders',fields,403)
+ const advance=await add(owner,'payments',{order:order.id,kind:'Advance',amount:500,method:'UPI'})
+ assert.equal(advance.amount,50000)
+ await add(owner,'payments',{order:order.id,kind:'Balance',amount:901,method:'Cash'},409)
+ const progress=(token,status,expected=201)=>add(token,'progress',{order:order.id,status,notes:'Work log'},expected)
+ await progress(owner,'Delivered',409)
+ await progress(owner,'Assigned')
+ for(const status of ['Stitching','Trial','Alteration','Quality check','Rework','Quality check','Ready'])await progress(tailor,status)
+ await progress(owner,'Delivered',409)
+ await add(owner,'payments',{order:order.id,kind:'Balance',amount:900,method:'Cash'})
+ await progress(tailor,'Delivered',403)
+ await progress(owner,'Delivered')
+ await add(client,'feedback',{order:order.id,rating:'5',notes:'Great fit'})
+ await add(client,'feedback',{order:order.id,rating:'5'},409)
+ assert.equal((await call('/dashboard',{token:owner})).outstanding,0)
+ const received=await call('/reports/revenue',{token:owner})
+ assert.deepEqual(received,[{Receipts:'1400.00',Payments:2}])
+ assert.equal((await call('/invoice/'+order.id,{token:client})).subarray(0,4).toString(),'%PDF')
+ assert.equal((await call('/reports/revenue?format=xlsx',{token:owner})).subarray(0,2).toString(),'PK')
+ assert.ok((await call('/audit',{token:owner})).some(row=>row.target==='orders/'+order.id))
+ assert.ok(!(await call('/audit',{token:outsider})).some(row=>row.target==='orders/'+order.id))
+ const material=await add(owner,'inventory',{name:'Cotton',unit:'m',threshold:2})
+ await add(owner,'movements',{material:material.id,direction:'In',quantity:4})
+ await add(owner,'movements',{material:material.id,direction:'Out',quantity:5},409)
+ await add(owner,'movements',{material:material.id,direction:'Out',quantity:3,order:order.id})
+ await call('/notifications/refresh',{token:owner,body:{}})
+ await call('/notifications/refresh',{token:owner,body:{}})
+ const notifications=await call('/notifications',{token:owner})
+ assert.equal(notifications.filter(n=>n.message.includes('Cotton is at')).length,1)
+ await add(owner,'appointments',{customer:customer.id,kind:'Trial',start:day(2)+'T13:45',status:'Scheduled'})
+ assert.equal((await call('/records/appointments',{token:client})).total,1)
+ await add(owner,'appointments',{customer:customer.id,kind:'Trial',start:'2026-02-30T13:45',status:'Scheduled'},400)
+})
