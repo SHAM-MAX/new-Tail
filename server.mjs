@@ -21,6 +21,10 @@ http.use((req,res,next)=>{
  next()
 })
 http.use(express.json({limit:'64kb'}))
+http.get('/healthz',(req,res)=>{
+ db.prepare('SELECT 1 FROM migrations LIMIT 1').get()
+ res.set('Cache-Control','no-store').json({status:'ok'})
+})
 const auth=(req,res,next)=>{
  try{
   const token=req.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1]

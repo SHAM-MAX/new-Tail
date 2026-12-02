@@ -75,3 +75,10 @@ The Dockerfile builds a single container. Mount a persistent data volume at `/da
 Defaults include INR, one business time zone, and one shop per owner, tailor, or customer account. Finance tracks cash receipts, operating expenses, and recorded stock purchases. Confirm GST and invoice numbering, refunds and cancellation terms, shop hours and scheduling constraints, privacy and retention, and notification consent ahead of a live rollout. Payment methods record externally collected funds. The app has no payment gateway.
 
 The notification worker is designed for a single process. Production account recovery, persistent retry and provider delivery reconciliation, formal stock valuation, and forecast accuracy on real operating history require further work. The tests cover core API workflows and tenant boundaries with an isolated in-memory database.
+
+
+## Deploy on Render
+
+Create a Blueprint from `SHAM-MAX/new-Tail` on `main`. It defines one Node 24 Starter service in Singapore with a 1 GB persistent disk and a generated JWT signing secret. Render will ask for `BOOTSTRAP_EMAIL` and a private `BOOTSTRAP_PASSWORD` of at least 12 characters. The first start creates the super admin on the mounted disk. Later starts preserve the account and existing data. The service uses a fresh database and leaves the local SQLite file on your computer.
+
+After the service goes live, check `/healthz` and sign in with the configured administrator. You can remove the bootstrap variables once sign-in is verified. Use the service URL for customer tracking links. Set `PUBLIC_URL` if using a custom domain. See [Render persistent disks](https://render.com/docs/disks) and [Render pricing](https://render.com/pricing).

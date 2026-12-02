@@ -123,7 +123,7 @@ export function save(u,kind,body,id){
   audit(tenant,u.id,old?'update':'create',kind+'/'+id)
   if(kind==='orders'&&!old){
    const customer=read(tenant,'customers',data.customer)
-   notify(tenant,'booked:'+id,'Order '+code(id)+' confirmed. Track it at '+(process.env.PUBLIC_URL||'http://localhost:3000')+'/track/'+data.token,customer.phone)
+   notify(tenant,'booked:'+id,'Order '+code(id)+' confirmed. Track it at '+(process.env.PUBLIC_URL||process.env.RENDER_EXTERNAL_URL||'http://localhost:3000').replace(/\/+$/,'')+'/track/'+data.token,customer.phone)
   }
   return read(tenant,kind,id)
  })

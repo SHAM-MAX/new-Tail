@@ -2,7 +2,13 @@ import {db,hash,transaction} from './db.mjs'
 import {save,code,schedule} from './business.mjs'
 import {day} from './model.mjs'
 const createUser=(tenant,role,email,password)=>Number(db.prepare('INSERT INTO users(tenant,role,email,password) VALUES (?,?,?,?)').run(tenant,role,email,hash(password)).lastInsertRowid)
-if(process.argv.includes('--bootstrap')){
+const bootstrapIfNeeded=process.argv.includes('--bootstrap-if-needed')
+if(bootstrapIfNeeded||process.argv.includes('--bootstrap')){
+ const initialized=db.prepare("SELECT 1 FROM users WHERE role='super'").get()
+ if(bootstrapIfNeeded&&initialized){
+  db.close()
+  process.exit(0)
+ }
  const email=process.env.BOOTSTRAP_EMAIL?.trim().toLowerCase()
  const password=process.env.BOOTSTRAP_PASSWORD
  if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!password||password.length<12||password.length>256)throw Error('Set BOOTSTRAP_EMAIL and BOOTSTRAP_PASSWORD (at least 12 characters).')
