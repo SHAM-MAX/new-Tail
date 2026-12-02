@@ -4,15 +4,11 @@ services:
     runtime: node
     branch: main
     region: singapore
-    plan: starter
+    plan: free
     numInstances: 1
     buildCommand: npm ci --omit=dev
     startCommand: node seed.mjs --bootstrap-if-needed && node server.mjs
     healthCheckPath: /healthz
-    disk:
-      name: tailor-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: "~24.0"
@@ -21,7 +17,7 @@ services:
       - key: HOST
         value: 0.0.0.0
       - key: DB_PATH
-        value: /var/data/tailor.sqlite
+        value: /tmp/tailor.sqlite
       - key: JWT_SECRET
         generateValue: true
       - key: BOOTSTRAP_EMAIL

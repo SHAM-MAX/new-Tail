@@ -77,8 +77,8 @@ Defaults include INR, one business time zone, and one shop per owner, tailor, or
 The notification worker is designed for a single process. Production account recovery, persistent retry and provider delivery reconciliation, formal stock valuation, and forecast accuracy on real operating history require further work. The tests cover core API workflows and tenant boundaries with an isolated in-memory database.
 
 
-## Deploy on Render
+## Deploy a demo on Render Free
 
-Create a Blueprint from `SHAM-MAX/new-Tail` on `main`. It defines one Node 24 Starter service in Singapore with a 1 GB persistent disk and a generated JWT signing secret. Render will ask for `BOOTSTRAP_EMAIL` and a private `BOOTSTRAP_PASSWORD` of at least 12 characters. The first start creates the super admin on the mounted disk. Later starts preserve the account and existing data. The service uses a fresh database and leaves the local SQLite file on your computer.
+Create a Blueprint from `SHAM-MAX/new-Tail` on `main`. It defines one Node 24 Free web service in Singapore and a generated JWT signing secret. Render asks for `BOOTSTRAP_EMAIL` and a private `BOOTSTRAP_PASSWORD` of at least 12 characters. Keep both variables configured so the service can recreate the administrator when it starts with an empty database.
 
-After the service goes live, check `/healthz` and sign in with the configured administrator. You can remove the bootstrap variables once sign-in is verified. Use the service URL for customer tracking links. Set `PUBLIC_URL` if using a custom domain. See [Render persistent disks](https://render.com/docs/disks) and [Render pricing](https://render.com/pricing).
+Use fictional data only. Render Free has no persistent disk. The hosted SQLite database is reset when the service restarts, redeploys, or spins down. Your local database is separate. After the service goes live, check `/healthz` and sign in with the configured administrator. See [Render Free limits](https://render.com/docs/free).
